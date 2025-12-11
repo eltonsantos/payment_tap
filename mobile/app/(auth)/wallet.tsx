@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from "react"
 import { View, Text, TouchableOpacity, StyleSheet, Alert, TextInput, Modal, RefreshControl, ScrollView, Platform } from "react-native"
 import * as WebBrowser from "expo-web-browser"
-import { router } from "expo-router"
+import { router, useLocalSearchParams } from "expo-router"
 import { useAuth } from "@/contexts/AuthContext"
 import { medusaClient } from "@/lib/medusa"
 
@@ -9,18 +9,17 @@ type LedgerItem = {
   id: string
   amount: number
   currency: string
-  status: "pending" | "approved" | "rejected"
+  status: "approved" | "rejected"
   created_at: string
 }
 
 type WalletData = {
   balance: number
-  pending_count: number
-  pending_amount: number
 }
 
 export default function Wallet() {
   const { token, logout } = useAuth()
+  const params = useLocalSearchParams()
   const [wallet, setWallet] = useState<WalletData | null>(null)
   const [ledgers, setLedgers] = useState<LedgerItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -43,6 +42,31 @@ export default function Wallet() {
       setRefreshing(false)
     }
   }, [token])
+
+  // Verify payment when returning from TAP
+  useEffect(() => {
+    const tapId = params.tap_id as string
+    if (!tapId || !token) return
+    
+    const verifyPayment = async () => {
+      console.log("Verifying TAP payment:", tapId)
+      
+      try {
+        const result = await medusaClient.wallet.verify(tapId, token)
+        console.log("Verify result:", result)
+        
+        if (result.success) {
+          Alert.alert("Success", "Payment completed successfully!")
+        }
+      } catch (e) {
+        console.error("Verify error:", e)
+      } finally {
+        router.setParams({ tap_id: "" })
+      }
+    }
+    
+    verifyPayment().then(() => fetchWallet())
+  }, [params.tap_id, token, fetchWallet])
 
   useEffect(() => {
     fetchWallet()
@@ -99,7 +123,6 @@ export default function Wallet() {
     }
   }
 
-  const pendingLedgers = ledgers.filter(l => l.status === "pending")
   const approvedLedgers = ledgers.filter(l => l.status === "approved")
 
   const formatDate = (dateStr: string) => {
@@ -128,32 +151,9 @@ export default function Wallet() {
         <View style={styles.balanceCard}>
           <Text style={styles.balanceLabel}>Available Balance</Text>
           <Text style={styles.balanceAmount}>
-            ${loading ? "..." : (wallet?.balance || 0).toFixed(2)}
+            KWD {loading ? "..." : (wallet?.balance || 0).toFixed(3)}
           </Text>
         </View>
-
-        {pendingLedgers.length > 0 && (
-          <View style={styles.pendingSection}>
-            <Text style={styles.pendingSectionTitle}>
-              You have {pendingLedgers.length} pending transaction{pendingLedgers.length > 1 ? "s" : ""}
-            </Text>
-            {pendingLedgers.map((ledger) => (
-              <View key={ledger.id} style={styles.pendingItem}>
-                <View style={styles.pendingItemLeft}>
-                  <Text style={styles.pendingItemAmount}>
-                    ${Number(ledger.amount).toFixed(2)} {ledger.currency}
-                  </Text>
-                  <Text style={styles.pendingItemDate}>
-                    {formatDate(ledger.created_at)}
-                  </Text>
-                </View>
-                <View style={styles.pendingBadge}>
-                  <Text style={styles.pendingBadgeText}>Pending</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
 
         <TouchableOpacity style={styles.depositButton} onPress={() => setDepositModal(true)}>
           <Text style={styles.depositButtonText}>Deposit</Text>
@@ -266,51 +266,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     marginBottom: 12,
-  },
-  pendingSectionTitle: {
-    color: "#78350f",
-    fontSize: 16,
-    fontWeight: "bold",
-    marginBottom: 12,
-  },
-  pendingSection: {
-    backgroundColor: "#fbbf24",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 20,
-  },
-  pendingItem: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    backgroundColor: "#fef3c7",
-    borderRadius: 12,
-    padding: 12,
-    marginTop: 8,
-  },
-  pendingItemLeft: {
-    flex: 1,
-  },
-  pendingItemAmount: {
-    color: "#78350f",
-    fontSize: 18,
-    fontWeight: "bold",
-  },
-  pendingItemDate: {
-    color: "#92400e",
-    fontSize: 12,
-    marginTop: 2,
-  },
-  pendingBadge: {
-    backgroundColor: "#f59e0b",
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  pendingBadgeText: {
-    color: "#fff",
-    fontSize: 12,
-    fontWeight: "600",
   },
   depositButton: {
     backgroundColor: "#22c55e",

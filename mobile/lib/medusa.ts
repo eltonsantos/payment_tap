@@ -90,5 +90,18 @@ export const medusaClient = {
       })
       return res.json()
     },
+
+    async verify(tap_id: string, token: string) {
+      const res = await fetch(`${BACKEND_URL}/store/wallet/verify`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-publishable-api-key": PUBLISHABLE_KEY,
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ tap_id }),
+      })
+      return res.json()
+    },
   },
 }
